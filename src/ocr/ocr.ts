@@ -1,5 +1,6 @@
 import { createWorker } from 'tesseract.js'
 import type { OcrWord, PngResult, Rgb, TextRun } from '../engine/types.ts'
+import { markBold, strokeRatio } from './stroke.ts'
 
 type TessWorker = Awaited<ReturnType<typeof createWorker>>
 
@@ -73,20 +74,30 @@ export async function stopOcr() {
   workerLang = ''
 }
 
-/** Reads the ink colour of a text box from the page image (mean of its darkest pixels). */
-async function makeInkSampler(blob: Blob): Promise<(r: Bb) => Rgb> {
+interface Ink {
+  color: Rgb
+  /** pen-stroke width as a fraction of the line height (0 = could not tell) */
+  stroke: number
+}
+
+
+/** Reads the ink colour and the stroke weight of a text box from the page image. */
+async function makeInkSampler(blob: Blob): Promise<(r: Bb, baseline: number) => Ink> {
   const bmp = await createImageBitmap(blob)
   const cv = new OffscreenCanvas(bmp.width, bmp.height)
   const g = cv.getContext('2d', { willReadFrequently: true })!
   g.drawImage(bmp, 0, 0)
   bmp.close()
-  return (r) => {
+  return (r, baseline) => {
     const x = Math.max(0, Math.floor(r.x0))
     const y = Math.max(0, Math.floor(r.y0))
     const w = Math.min(cv.width - x, Math.ceil(r.x1 - r.x0))
     const h = Math.min(cv.height - y, Math.ceil(r.y1 - r.y0))
-    if (w <= 0 || h <= 0) return [20, 20, 20]
+    if (w <= 0 || h <= 0) return { color: [20, 20, 20], stroke: 0 }
     const d = g.getImageData(x, y, w, h).data
+    const lum = new Float32Array(w * h)
+    for (let i = 0; i < lum.length; i++) lum[i] = (d[i * 4] * 3 + d[i * 4 + 1] * 6 + d[i * 4 + 2]) / 10
+    const stroke = strokeRatio(lum, w, h, baseline - y)
     const hist = new Uint32Array(256)
     const total = w * h
     for (let i = 0; i < d.length; i += 4) hist[(d[i] * 3 + d[i + 1] * 6 + d[i + 2]) / 10 | 0]++
@@ -108,14 +119,14 @@ async function makeInkSampler(blob: Blob): Promise<(r: Bb) => Rgb> {
         n++
       }
     }
-    if (!n) return [20, 20, 20]
+    if (!n) return { color: [20, 20, 20], stroke }
     // Pull the mean slightly towards the ink core: scans blur strokes, which lightens them.
     const k = 0.85
-    return [Math.round((r0 / n) * k), Math.round((g0 / n) * k), Math.round((b0 / n) * k)]
+    return { color: [Math.round((r0 / n) * k), Math.round((g0 / n) * k), Math.round((b0 / n) * k)], stroke }
   }
 }
 
-function runFromWords(page: number, n: number, words: OWord[], line: OLine, png: PngResult, ink: (r: Bb) => Rgb): TextRun {
+function runFromWords(page: number, n: number, words: OWord[], line: OLine, png: PngResult, inkOf: (r: Bb, baseline: number) => Ink): { run: TextRun; stroke: number } {
   const S = png.scale
   const toX = (px: number) => png.x0 + px / S
   const toY = (px: number) => png.y0 + px / S
@@ -154,7 +165,8 @@ function runFromWords(page: number, n: number, words: OWord[], line: OLine, png:
   const rowH = line.rowAttributes?.rowHeight ?? bb.y1 - bb.y0
   const sizePt = Math.max(4, Math.round(((rowH * 1.06) / S) * 10) / 10)
 
-  return {
+  const ink = inkOf(bb, baselinePx)
+  const run: TextRun = {
     id: `${page}:o${n}`,
     page,
     source: 'ocr',
@@ -165,11 +177,12 @@ function runFromWords(page: number, n: number, words: OWord[], line: OLine, png:
     xs,
     size: sizePt,
     fontName: 'scan',
-    style: { family: 'sans', bold: false, italic: false, size: sizePt, color: ink(bb) },
+    style: { family: 'sans', bold: false, italic: false, size: sizePt, color: ink.color },
     hidden: false,
     conf: Math.min(...words.map((w) => w.confidence)),
     words: owords,
   }
+  return { run, stroke: ink.stroke }
 }
 
 export async function recognizePage(
@@ -186,6 +199,7 @@ export async function recognizePage(
   const lines = (data.blocks ?? []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines))
   const ink = await makeInkSampler(blob)
   const runs: TextRun[] = []
+  const strokes: number[] = []
   for (const line of lines) {
     const words = line.words.filter((x) => x.text.trim() !== '').sort((a, b) => a.bbox.x0 - b.bbox.x0)
     if (!words.length) continue
@@ -193,7 +207,11 @@ export async function recognizePage(
     const gapLimit = Math.max(rowH * 1.1, 14)
     let seg: OWord[] = []
     const flush = () => {
-      if (seg.length) runs.push(runFromWords(page, runs.length, seg, line, png, ink))
+      if (seg.length) {
+        const r = runFromWords(page, runs.length, seg, line, png, ink)
+        runs.push(r.run)
+        strokes.push(r.stroke)
+      }
       seg = []
     }
     for (const word of words) {
@@ -203,6 +221,7 @@ export async function recognizePage(
     }
     flush()
   }
+  markBold(runs, strokes)
   progressCb = null
   return runs
 }

@@ -3717,3 +3717,33 @@ button.brand:hover {
     flex: 1 1 100%;
   }
 }
+
+/* ───────────────────────────── focusing a field must never zoom or jump the page */
+/* On a phone the text field sitting on the page is built at 16px and shrunk to the size of the text under it
+   (see InlineEditor), so the frame lives on the wrapper: shrinking the input would shrink its border too. */
+.editor.scaled::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1.5px solid var(--accent);
+  border-radius: 4px;
+  box-shadow: 0 0 0 3px var(--ring), 0 8px 24px rgba(15, 23, 42, 0.22);
+  pointer-events: none;
+}
+.editor.scaled .editor-input {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* Phone browsers zoom into any text field under 16px when it gets focus. */
+@media (pointer: coarse) {
+  html input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']):not(.editor-input),
+  html select,
+  html textarea {
+    font-size: max(16px, 1em) !important;
+  }
+  .size-field input {
+    width: 64px;
+  }
+}

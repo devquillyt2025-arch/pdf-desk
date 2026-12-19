@@ -121,6 +121,9 @@ searchable text moves with the picture of the line. Dragging a line back to wher
   Edit, Add text, Picture and Signature tools one finger scrolls and taps act; with the tools that drag on the page (Select,
   Erase, Table, marks, shapes, Pen) one finger belongs to the tool, so two fingers scroll. The browser's **Back** button
   (or Android's back swipe) moves between the start page, the editor and the tools — an open document stays open.
+- **Typing never zooms the page.** Phone browsers zoom in when a text box smaller than 16 px gets focus, and text on a
+  phone-sized page is 5–10 px. So every field is at least 16 px on a touch screen, and the box you type into on the page is
+  built at 16 px and shrunk to the size of the text under it — it looks exactly like the line it replaces.
 - There is no hover on a touch screen, so the little move handle does not appear — use the Select tool to move things.
 - Notches and home indicators are respected (`env(safe-area-inset-*)`); the status bar takes the app's colour, in the theme
   you chose.
@@ -245,6 +248,10 @@ are never touched.
   line may miss; search for the new words works. Turn off “Keep untouched words” to re-typeset a whole line as one piece.
 - **Fonts**: embedded subset fonts can’t be reused for new characters, so edited text uses Helvetica / Times /
   Courier (metric-compatible with Arial / Times New Roman / Courier New) or DejaVu. Exotic brand fonts will differ slightly on the changed words.
+- **Scans only guess the look of the lettering.** A recognised line opens in the editor with its size and ink colour
+  read from the picture, and bold when its strokes are clearly heavier than the rest of the page. Serif or sans, and italic,
+  are not detected — such a line opens as plain sans-serif; set *Sans / Serif / Mono*, **B** and *I* in the style bar before
+  you apply. (Searchable PDFs carry the real font information, so those open matching as closely as the built-in fonts allow.)
 - **No reflow**: lengthening a line doesn’t re-wrap the paragraph; the verifier warns if new text runs into neighbours.
 - Only horizontal text is clickable (erase works anywhere). Form fields, annotations and digital signatures
   are not edited (editing a signed PDF invalidates its signature). Saved copies are not password protected.

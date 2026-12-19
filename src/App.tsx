@@ -1760,7 +1760,7 @@ export default function App() {
 
           <ScrollRootContext.Provider value={scroller}>
             <div className={`viewer tool-${tool}`} ref={setScroller} onScroll={onScroll}>
-              <div className={`hint ${hintVisible ? 'show' : ''}`} aria-live="polite">
+              <div className={`hint ${hintVisible && !editing ? 'show' : ''}`} aria-live="polite">
                 {showOriginal ? 'Showing the original — your changes are hidden.' : touchHint(tool, HINTS[tool](eraseRedact))}
               </div>
               <div className="pages" style={{ padding: PAD, gap: GAP }}>

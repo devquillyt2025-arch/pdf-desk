@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Family, FontStyle, Rect } from '../engine/types.ts'
 import { Icon } from './icons.tsx'
+import { TOUCH } from './touch.ts'
+
+/** Phone browsers zoom into a field smaller than this when it gets focus. */
+const MIN_FOCUS_PX = 16
 
 export const CSS_FAMILY: Record<Family, string> = {
   sans: 'Helvetica, Arial, "Liberation Sans", sans-serif',
@@ -95,16 +99,28 @@ export function InlineEditor(p: Props) {
   const height = Math.round(px * 1.35 + 6)
   const left = p.x * p.k - padX
   const top = p.baseline * p.k - px * 0.98 - 3
+  // A phone browser zooms the whole page in when a field under 16px gets focus. The text on a phone-sized page is
+  // 5–10px, so the field is built at 16px and shrunk to the size of the text it sits on: no zoom, same look.
+  const s = TOUCH && px < MIN_FOCUS_PX ? px / MIN_FOCUS_PX : 1
 
   useLayoutEffect(() => {
     const el = input.current
     if (!el) return
-    el.focus()
+    el.focus({ preventScroll: true }) // the browser's own "bring it into view" can move the whole app, not just the page
     el.setSelectionRange(el.value.length, el.value.length)
   }, [])
 
+  // Bring the field into view by scrolling the page area only, and only if it is not already comfortably visible.
   useEffect(() => {
-    wrap.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    const w = wrap.current
+    const v = w?.closest('.viewer')
+    if (!w || !v) return
+    const r = w.getBoundingClientRect()
+    const vr = v.getBoundingClientRect()
+    const m = 28
+    const dx = r.left < vr.left + m ? r.left - vr.left - m : r.right > vr.right - m ? r.right - vr.right + m : 0
+    const dy = r.top < vr.top + m ? r.top - vr.top - m : r.bottom > vr.bottom - m ? r.bottom - vr.bottom + m : 0
+    if (dx || dy) v.scrollBy({ left: dx, top: dy })
   }, [])
 
   const result = (): EditorResult => ({ text, style, alsoImage, keepPrefix })
@@ -142,8 +158,8 @@ export function InlineEditor(p: Props) {
   return (
     <div
       ref={wrap}
-      className="editor"
-      style={{ left, top, width }}
+      className={`editor ${s < 1 ? 'scaled' : ''}`}
+      style={s < 1 ? { left, top, width, height } : { left, top, width }}
       onBlur={(e) => {
         if (!wrap.current?.contains(e.relatedTarget as Node | null)) commit()
       }}
@@ -160,14 +176,15 @@ export function InlineEditor(p: Props) {
         onChange={(e) => setText(e.target.value)}
         onKeyDown={onKeyDown}
         style={{
-          height,
+          height: height / s,
           fontFamily: CSS_FAMILY[style.family],
-          fontSize: px,
+          fontSize: px / s,
           fontWeight: style.bold ? 700 : 400,
           fontStyle: style.italic ? 'italic' : 'normal',
           color: rgbCss(style.color),
           background: p.bg,
-          paddingInline: padX,
+          paddingInline: padX / s,
+          ...(s < 1 ? { position: 'absolute', left: 0, top: 0, width: width / s, transform: `scale(${s})`, transformOrigin: '0 0' } : {}),
         }}
       />
       <div ref={bar} className="editor-bar" style={pos ? { left: pos.left, top: pos.top } : { visibility: 'hidden' }} role="toolbar" aria-label="Text style" onMouseDown={keepFocus}>
